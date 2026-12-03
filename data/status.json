@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-03T11:27-05:00",
+  "updated_at": "2026-12-03T16:34-05:00",
   "prices": {
     "SPY": "2026-12-03",
     "QQQ": "2026-12-03",
@@ -40,6 +40,6 @@
     "^IRX": "2026-12-03",
     "^TNX": "2026-12-03"
   },
-  "options": "skipped (NY time 11:27, snapshot window is 15:00-16:00 on weekdays)",
+  "options": "skipped (NY time 16:34, snapshot window is 15:00-16:00 on weekdays)",
   "failures": []
 }
