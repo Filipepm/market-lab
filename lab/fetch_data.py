@@ -6,6 +6,10 @@ Writes:
                                         taken between 3:00 and 4:00 PM New York time on trading days
   data/status.json                  last update time, symbols, any failures
 
+EXTRA_SYMBOLS (foreign markets, currencies, commodities, more bonds, stock styles, crypto) refresh once
+per New York day. Unfinished trading days are never saved: a stock/ETF/index row for today is dropped
+until 4:30 PM New York, and a crypto row until its UTC day is over.
+
 Run by .github/workflows/data.yml. Safe to re-run: prices are re-downloaded in full, option
 snapshots are written once per day.
 """
@@ -39,6 +43,22 @@ SYMBOLS = [
     # indexes and rates (long history)
     "^GSPC", "^VIX", "^VIX3M", "^IRX", "^TNX",
 ]
+# All US-listed ETFs: same closing time as SPY, dividends included, tradable. Added 2026-12-16.
+EXTRA_SYMBOLS = [
+    # single-country and regional stock markets
+    "EWJ", "EWG", "EWU", "EWQ", "EWI", "EWP", "EWL", "EWN", "EWD", "EWC", "EWA", "EWH", "EWS",
+    "EWW", "EWZ", "EWY", "EWT", "EZA", "FXI", "INDA", "TUR", "EZU", "VGK",
+    # currencies against the dollar
+    "FXE", "FXY", "FXB", "FXA", "FXC", "FXF",
+    # commodities
+    "DBC", "DBA", "DBB", "UNG", "PPLT", "PALL", "CPER",
+    # more bonds
+    "AGG", "TIP", "MBB", "EMB", "BWX", "SHV",
+    # US stock styles
+    "IWD", "IWF", "MTUM", "USMV", "QUAL",
+    # crypto: trades 7 days a week and its day ends at midnight UTC, AFTER the US stock close
+    "BTC-USD", "ETH-USD",
+]
 OPTION_SYMBOLS = ["SPY", "QQQ", "IWM", "AAPL", "NVDA", "TSLA"]
 MAX_EXPIRY_DAYS = 60
 STRIKE_BAND = 0.20   # keep strikes within ±20% of the stock price
@@ -48,18 +68,36 @@ def fname(sym):
     return sym.replace("^", "_")
 
 
-def fetch_prices(status):
+def drop_unfinished(df, sym, now):
+    """Remove the row of a trading day that has not finished yet (it would be a mid-day price)."""
+    if sym.endswith("-USD"):
+        return df[df.index < pd.Timestamp(now.astimezone(dt.timezone.utc).date())]
+    if (now.hour, now.minute) < (16, 30):
+        return df[df.index < pd.Timestamp(now.date())]
+    return df
+
+
+def fetch_prices(symbols, status, now):
     PRICES.mkdir(parents=True, exist_ok=True)
-    for sym in SYMBOLS:
+    for sym in symbols:
+        path = PRICES / f"{fname(sym)}.csv"
         for attempt in range(3):
             try:
                 df = yf.download(sym, period="max", auto_adjust=True, progress=False,
                                  threads=False, multi_level_index=False)
-                if df.empty:
+                if df is None or df.empty:
                     raise ValueError("empty")
                 df = df[["Open", "High", "Low", "Close"]].dropna(how="all")
+                df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
                 df.index.name = "Date"
-                df.round(6).to_csv(PRICES / f"{fname(sym)}.csv")
+                df = drop_unfinished(df, sym, now)
+                if df.empty:
+                    raise ValueError("empty")
+                if path.exists():
+                    old = sum(1 for _ in path.open()) - 1
+                    if len(df) < 0.95 * old:
+                        raise ValueError(f"only {len(df)} rows, had {old}; old file kept")
+                df.round(6).to_csv(path)
                 status["prices"][sym] = str(df.index[-1].date())
                 break
             except Exception as e:  # noqa: BLE001
@@ -106,10 +144,25 @@ def snapshot_options(status, now):
 def main():
     now = dt.datetime.now(NY)
     status = {"updated_at": now.isoformat(timespec="minutes"), "prices": {}, "options": "", "failures": []}
-    fetch_prices(status)
+    status_file = ROOT / "data" / "status.json"
+    try:
+        before = json.loads(status_file.read_text())
+    except (OSError, ValueError):
+        before = {}
+    fetch_prices(SYMBOLS, status, now)
+    # options first: the extra symbols take a few minutes and must not push us past the window
     snapshot_options(status, now)
+    today = now.date().isoformat()
+    status["extras_date"] = before.get("extras_date", "")
+    if status["extras_date"] == today:
+        done = before.get("prices", {})
+        status["prices"].update({s: done[s] for s in EXTRA_SYMBOLS if s in done})
+    else:
+        fetch_prices(EXTRA_SYMBOLS, status, now)
+        if any(s in status["prices"] for s in EXTRA_SYMBOLS):
+            status["extras_date"] = today
     (ROOT / "data").mkdir(exist_ok=True)
-    (ROOT / "data" / "status.json").write_text(json.dumps(status, indent=2))
+    status_file.write_text(json.dumps(status, indent=2))
     print(json.dumps(status, indent=2))
 
 
