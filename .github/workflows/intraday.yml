@@ -1,0 +1,32 @@
+name: Day-trading test
+
+# Runs only when you press the button. Reads price history; never trades.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: market-data
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas numpy
+      - name: Run the test
+        env:
+          ALPACA_KEY_ID: ${{ secrets.ALPACA_KEY_ID }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+        run: python lab/intraday_test.py
+      - name: Save results
+        run: |
+          git config user.name "market-data-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/intraday
+          git diff --cached --quiet || (git commit -m "intraday: $(date -u +%F_%H%M)" && git pull --rebase && git push)
