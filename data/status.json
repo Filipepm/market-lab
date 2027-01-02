@@ -1,5 +1,5 @@
 {
-  "updated_at": "2027-01-01T16:15-05:00",
+  "updated_at": "2027-01-01T21:42-05:00",
   "prices": {
     "SPY": "2026-12-31",
     "QQQ": "2026-12-31",
@@ -89,7 +89,7 @@
     "BTC-USD": "2026-12-31",
     "ETH-USD": "2026-12-31"
   },
-  "options": "skipped (NY time 16:15, snapshot window is 15:00-16:00 on weekdays)",
+  "options": "skipped (NY time 21:42, snapshot window is 15:00-16:00 on weekdays)",
   "failures": [],
   "extras_date": "2027-01-01"
 }
